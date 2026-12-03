@@ -130,6 +130,91 @@ def enroll(request, course_id):
         # Get the selected choice ids from the submission record
         # For each selected choice, check if it is a correct answer or not
         # Calculate the total score
+from .models import Question, Choice, Submission
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
+
+
+@login_required
+@require_POST
+def submit(request, course_id):
+    course = get_object_or_404(Course, pk=course_id)
+
+    enrollment = get_object_or_404(
+        Enrollment,
+        user=request.user,
+        course=course
+    )
+
+    submission = Submission.objects.create(
+        enrollment=enrollment
+    )
+
+    selected_ids = []
+
+    for key in request.POST:
+        if key.startswith('choice_'):
+            for value in request.POST.getlist(key):
+                if value.isdigit():
+                    selected_ids.append(int(value))
+
+    choices = Choice.objects.filter(
+        id__in=selected_ids,
+        question__course=course
+    )
+
+    submission.choices.set(choices)
+
+    return redirect(
+        'onlinecourse:show_exam_result',
+        course.id,
+        submission.id
+    )
+
+
+@login_required
+def show_exam_result(request, course_id, submission_id):
+    course = get_object_or_404(Course, pk=course_id)
+
+    submission = get_object_or_404(
+        Submission,
+        pk=submission_id,
+        enrollment__course=course,
+        enrollment__user=request.user
+    )
+
+    questions = Question.objects.filter(course=course)
+    total_score = 0
+    earned_score = 0
+
+    for question in questions:
+        total_score += question.grade
+
+        selected_ids = submission.choices.filter(
+            question=question
+        ).values_list('id', flat=True)
+
+        if question.is_get_score(selected_ids):
+            earned_score += question.grade
+
+    grade = (
+        earned_score / total_score * 100
+        if total_score else 0
+    )
+
+    context = {
+        'course': course,
+        'grade': grade,
+        'selected_ids': list(
+            submission.choices.values_list('id', flat=True)
+        )
+    }
+
+    return render(
+        request,
+        'onlinecourse/exam_result_bootstrap.html',
+        context
+    )
 #def show_exam_result(request, course_id, submission_id):
 
 
